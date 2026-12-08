@@ -8,6 +8,7 @@ import {
   CalendarDays,
   CreditCard,
   DoorOpen,
+  FileText,
   Dumbbell,
   LayoutDashboard,
   Menu,
@@ -81,6 +82,7 @@ const adminLinks: NavLink[] = [
     label: "Integrações",
     icon: Settings,
   },
+  { href: "/balcao/configuracoes/termos", label: "Termos e privacidade", icon: FileText },
 ];
 
 function NavItems({

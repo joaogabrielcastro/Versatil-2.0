@@ -934,3 +934,60 @@ export const stockMovements = pgTable(
     ),
   ],
 );
+
+/** Texto de termos de uso / aviso de privacidade da academia. Cada publicação é uma nova versão. */
+export const legalDocuments = pgTable(
+  "legal_documents",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    kind: varchar("kind", { length: 32 }).notNull(),
+    version: integer("version").notNull(),
+    body: text("body").notNull(),
+    createdBy: uuid("created_by").references(() => tenantUsers.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("legal_documents_tenant_kind_version").on(t.tenantId, t.kind, t.version),
+    check("legal_documents_kind_check", sql`${t.kind} IN ('terms_privacy')`),
+    check("legal_documents_version_check", sql`${t.version} >= 1`),
+    check("legal_documents_body_check", sql`length(${t.body}) BETWEEN 50 AND 60000`),
+  ],
+);
+
+/** Aceites e recusas do aluno (só inclusão). O estado atual é o registro mais recente por tipo. */
+export const studentConsents = pgTable(
+  "student_consents",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => students.id, { onDelete: "cascade" }),
+    kind: varchar("kind", { length: 32 }).notNull(),
+    granted: boolean("granted").notNull(),
+    documentId: uuid("document_id").references(() => legalDocuments.id, {
+      onDelete: "restrict",
+    }),
+    method: varchar("method", { length: 32 }).notNull(),
+    recordedBy: uuid("recorded_by").references(() => tenantUsers.id, { onDelete: "set null" }),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("student_consents_student_idx").on(t.tenantId, t.studentId, t.kind, t.recordedAt),
+    check("student_consents_kind_check", sql`${t.kind} IN ('terms_privacy', 'biometric')`),
+    check("student_consents_method_check", sql`${t.method} IN ('paper_signed', 'in_person')`),
+    check(
+      "student_consents_document_check",
+      sql`${t.kind} <> 'terms_privacy' OR ${t.granted} = false OR ${t.documentId} IS NOT NULL`,
+    ),
+  ],
+);

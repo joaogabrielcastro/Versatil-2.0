@@ -16,7 +16,13 @@ describe("preço histórico da migration", () => {
       adminPassword: "senha-segura-12",
     });
     const tenantId = created.tenant.id;
-    const tomorrow = new Date(Date.now() + 48 * 60 * 60 * 1000);
+    // Datas relativas a hoje: todos os ciclos (inclusive o próximo, gerado com
+    // antecedência) ficam antes de valid_from. Datas fixas quebravam o teste
+    // quando o calendário alcançava o fim da assinatura.
+    const DAY = 24 * 60 * 60 * 1000;
+    const startsAt = new Date(Date.now() - 300 * DAY);
+    const endsAt = new Date(Date.now() + 20 * DAY);
+    const tomorrow = new Date(Date.now() + 60 * DAY);
     await withBypassRlsTransaction(async (tx) => {
       const [plan] = await tx.insert((await import("@/lib/db/schema")).plans).values({
         tenantId,
@@ -35,8 +41,8 @@ describe("preço histórico da migration", () => {
         planId: plan!.id,
         priceCents: 15000,
         billingInterval: "monthly",
-        startsAt: new Date("2026-01-15T15:00:00.000Z"),
-        endsAt: new Date("2026-12-15T15:00:00.000Z"),
+        startsAt,
+        endsAt,
         active: true,
       }).returning();
       await tx.insert(subscriptionTerms).values({
@@ -45,8 +51,8 @@ describe("preço histórico da migration", () => {
         planId: plan!.id,
         priceCents: 15000,
         billingInterval: "monthly",
-        startsAt: new Date("2026-01-15T15:00:00.000Z"),
-        endsAt: new Date("2026-12-15T15:00:00.000Z"),
+        startsAt,
+        endsAt,
         validFrom: tomorrow,
         source: "migration",
         note: "Preço atual copiado. Não vale para ciclos anteriores.",

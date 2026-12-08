@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, gt, gte, isNull, or } from "drizzle-orm";
 import { StudentDetailNav } from "@/components/balcao/student-detail-nav";
 import { StudentEditForm } from "@/components/balcao/student-edit-form";
 import { StudentAttendancePanel } from "@/components/balcao/student-attendance-panel";
@@ -7,13 +7,16 @@ import { StudentBillingPanel } from "@/components/balcao/student-billing-panel";
 import { StudentSubscriptionsPanel } from "@/components/balcao/student-subscriptions-panel";
 import { StudentWorkoutsPanel } from "@/components/balcao/student-workouts-panel";
 import { StudentPrivacyPanel } from "@/components/balcao/student-privacy-panel";
+import { StudentConsentsPanel } from "@/components/balcao/student-consents-panel";
 import { Card, CardContent } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { StudentStatusBadge } from "@/components/ui/status-badge";
 import { formatCpf } from "@/lib/labels";
 import { getSession } from "@/lib/auth/session";
 import { isStoneEnabled } from "@/lib/payments/stone-feature";
-import { students } from "@/lib/db/schema";
+import { invoices, plans, studentSubscriptions, students } from "@/lib/db/schema";
+import { formatDateBr } from "@/lib/dates/br";
+import { isInvoiceOverdue } from "@/lib/billing/due-day";
 import { withTenantTransaction } from "@/lib/db/with-tenant";
 import { effectiveStudentStatusSql } from "@/lib/services/student-effective-status";
 import { recordRenewalBillingGap, renewalCoverageForStudent } from "@/lib/billing/renewal-access";
@@ -49,10 +52,47 @@ export default async function AlunoDetalhePage({
       .where(and(eq(students.id, id), eq(students.tenantId, tenantId)))
       .limit(1);
     if (!row) return null;
+    const now = new Date();
+    const planRows = await tx
+      .select({ name: plans.name })
+      .from(studentSubscriptions)
+      .innerJoin(plans, eq(plans.id, studentSubscriptions.planId))
+      .where(
+        and(
+          eq(studentSubscriptions.tenantId, tenantId),
+          eq(studentSubscriptions.studentId, id),
+          eq(studentSubscriptions.active, true),
+          or(isNull(studentSubscriptions.endsAt), gte(studentSubscriptions.endsAt, now)),
+          or(
+            isNull(studentSubscriptions.cancelEffectiveAt),
+            gt(studentSubscriptions.cancelEffectiveAt, now),
+          ),
+        ),
+      )
+      .orderBy(asc(studentSubscriptions.startsAt));
+    const openRows = await tx
+      .select({ amountCents: invoices.amountCents, dueAt: invoices.dueAt })
+      .from(invoices)
+      .where(
+        and(
+          eq(invoices.tenantId, tenantId),
+          eq(invoices.studentId, id),
+          eq(invoices.status, "open"),
+        ),
+      )
+      .orderBy(asc(invoices.dueAt));
+    const overdueRows = openRows.filter((r) => isInvoiceOverdue(r.dueAt, now));
+    const summary = {
+      plans: planRows.map((p) => p.name),
+      openCents: openRows.reduce((acc, r) => acc + r.amountCents, 0),
+      overdueCount: overdueRows.length,
+      nextDueAt: openRows[0]?.dueAt ?? null,
+    };
     const renewal = await renewalCoverageForStudent(tx, tenantId, id);
     if (renewal.review) await recordRenewalBillingGap(tx, tenantId, renewal.review);
     return {
       ...row,
+      summary,
       renewalChargeMissing: renewal.coversNow && renewal.chargeMissing && row.status !== "delinquent",
     };
   });
@@ -71,6 +111,7 @@ export default async function AlunoDetalhePage({
       >
         <StudentStatusBadge status={student.status} />
       </PageHeader>
+      <StudentSummary summary={student.summary} />
       {student.renewalChargeMissing ? (
         <p className="mt-4 rounded-md border border-warn/40 bg-warn-soft px-3 py-2 text-sm text-warn">
           A renovação já começou, mas a cobrança deste período não foi gerada.
@@ -150,6 +191,19 @@ export default async function AlunoDetalhePage({
         </div>
       </section>
 
+      <section id="student-termos" className="mt-8 scroll-mt-36 pb-4">
+        <h2 className="text-lg font-medium">Termos e consentimentos</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Aceite dos termos da academia e autorização do reconhecimento facial.
+        </p>
+        <div className="mt-4">
+          <StudentConsentsPanel
+            studentId={student.id}
+            anonymized={Boolean(student.anonymizedAt)}
+          />
+        </div>
+      </section>
+
       {session.role === "tenant_admin" ? (
         <section id="student-privacidade" className="mt-8 scroll-mt-36 pb-4">
           <h2 className="text-lg font-medium">Privacidade (LGPD)</h2>
@@ -162,5 +216,64 @@ export default async function AlunoDetalhePage({
         </section>
       ) : null}
     </main>
+  );
+}
+
+function money(cents: number) {
+  return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+/** Resumo do que a recepção mais pergunta: plano, próximo vencimento e quanto falta pagar. */
+function StudentSummary({
+  summary,
+}: {
+  summary: { plans: string[]; openCents: number; overdueCount: number; nextDueAt: Date | null };
+}) {
+  const overdue = summary.overdueCount > 0;
+  return (
+    <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <SummaryItem label="Plano atual">
+        {summary.plans.length > 0 ? (
+          summary.plans.join(" + ")
+        ) : (
+          <span className="text-muted-foreground">Sem plano vigente</span>
+        )}
+      </SummaryItem>
+      <SummaryItem label="Próximo vencimento">
+        {summary.nextDueAt ? (
+          <span className={overdue ? "text-stop" : undefined}>
+            {formatDateBr(summary.nextDueAt)}
+            {overdue ? " (vencida)" : ""}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">Nada em aberto</span>
+        )}
+      </SummaryItem>
+      <SummaryItem label="Em aberto">
+        <span className={overdue ? "text-stop" : undefined}>{money(summary.openCents)}</span>
+        {overdue ? (
+          <span className="ml-2 text-xs font-normal text-stop">
+            {summary.overdueCount} vencida(s)
+          </span>
+        ) : null}
+        {summary.openCents > 0 ? (
+          <a
+            href="#student-cobranca"
+            className="mt-1 block text-xs font-normal text-muted-foreground underline underline-offset-2 hover:text-foreground"
+          >
+            Ver faturas e registrar pagamento
+          </a>
+        ) : null}
+      </SummaryItem>
+    </dl>
+  );
+}
+
+function SummaryItem({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-lg border border-border bg-card px-4 py-3">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 font-medium tabular-nums">{children}</dd>
+    </div>
   );
 }

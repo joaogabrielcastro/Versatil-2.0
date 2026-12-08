@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { readApiError } from "@/lib/api/read-error";
 import { cpfRejectionMessage } from "@/lib/cpf";
+import { CONSENT_METHOD_LABELS, type ConsentMethod } from "@/lib/services/lgpd/consent-labels";
 
 type Props = {
   onCreated: () => void;
@@ -20,6 +21,10 @@ export function NewStudentForm({ onCreated }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [cpfError, setCpfError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [biometric, setBiometric] = useState(false);
+  const [consentMethod, setConsentMethod] = useState<ConsentMethod | null>(null);
+  const wantsConsent = termsAccepted || biometric;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -29,6 +34,10 @@ export function NewStudentForm({ onCreated }: Props) {
     const cpfMessage = cpfRejectionMessage(cpf);
     if (cpfMessage) {
       setCpfError(cpfMessage);
+      return;
+    }
+    if (wantsConsent && !consentMethod) {
+      setError("Informe como o aluno aceitou (termo assinado ou confirmação no balcão).");
       return;
     }
     setLoading(true);
@@ -41,6 +50,10 @@ export function NewStudentForm({ onCreated }: Props) {
           fullName: fullName.trim(),
           cpf: cpf.trim(),
           email: email.trim() || undefined,
+          consents:
+            wantsConsent && consentMethod
+              ? { terms: termsAccepted, biometric, method: consentMethod }
+              : undefined,
         }),
       });
       if (!res.ok) {
@@ -52,6 +65,9 @@ export function NewStudentForm({ onCreated }: Props) {
       setFullName("");
       setCpf("");
       setEmail("");
+      setTermsAccepted(false);
+      setBiometric(false);
+      setConsentMethod(null);
       onCreated();
       setSuccess("Aluno cadastrado com sucesso.");
     } catch {
@@ -109,6 +125,45 @@ export function NewStudentForm({ onCreated }: Props) {
           onChange={(e) => setEmail(e.target.value)}
         />
       </div>
+      <fieldset className="space-y-2 rounded-md border border-border p-3 text-sm">
+        <legend className="px-1 text-sm font-medium">Termos (opcional)</legend>
+        <p className="text-xs text-muted-foreground">
+          Também dá para registrar depois, na ficha do aluno.
+        </p>
+        <label className="flex items-start gap-2">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={termsAccepted}
+            onChange={(e) => setTermsAccepted(e.target.checked)}
+          />
+          Aceitou os termos de uso e o aviso de privacidade
+        </label>
+        <label className="flex items-start gap-2">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={biometric}
+            onChange={(e) => setBiometric(e.target.checked)}
+          />
+          Autorizou o reconhecimento facial na catraca
+        </label>
+        {wantsConsent ? (
+          <div className="flex flex-wrap gap-4 pt-1">
+            {(Object.keys(CONSENT_METHOD_LABELS) as ConsentMethod[]).map((m) => (
+              <label key={m} className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="new-student-consent-method"
+                  checked={consentMethod === m}
+                  onChange={() => setConsentMethod(m)}
+                />
+                {CONSENT_METHOD_LABELS[m]}
+              </label>
+            ))}
+          </div>
+        ) : null}
+      </fieldset>
       <Button type="submit" disabled={loading} className="w-full">
         {loading ? "Salvando…" : "Cadastrar aluno"}
       </Button>

@@ -11,33 +11,32 @@ import { FlashMessage } from "@/components/ui/flash-message";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-const DEMO = {
-  tenantSlug: "demo",
-  email: "recep@demo.com",
-  password: "demo12345678",
-};
+type DemoCredentials = { tenantSlug: string; email: string; password: string };
 
 type LoginFormProps = {
   subdomainSlug?: string | null;
   initialSlug?: string;
+  /** Só vem preenchido fora de produção (SHOW_DEMO_CREDENTIALS=true). */
+  demo?: DemoCredentials | null;
 };
 
-export function LoginForm({ subdomainSlug, initialSlug = "" }: LoginFormProps) {
+export function LoginForm({ subdomainSlug, initialSlug = "", demo = null }: LoginFormProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = searchParams.get("next") ?? "/balcao";
-  const isDemo = searchParams.get("demo") === "1";
+  const DEMO = demo;
+  const isDemo = Boolean(DEMO) && searchParams.get("demo") === "1";
 
   // ?demo=1 sempre usa a academia "demo", mesmo se o domínio principal
   // (ex.: versatil.jwsoftware.com.br) tiver sido lido por engano como slug.
   const resolvedSlug = isDemo
-    ? DEMO.tenantSlug
+    ? DEMO!.tenantSlug
     : (subdomainSlug ?? initialSlug);
   const slugLocked = Boolean(isDemo || subdomainSlug || initialSlug);
 
   const [tenantSlug, setTenantSlug] = useState(resolvedSlug);
-  const [email, setEmail] = useState(isDemo ? DEMO.email : "");
-  const [password, setPassword] = useState(isDemo ? DEMO.password : "");
+  const [email, setEmail] = useState(isDemo ? DEMO!.email : "");
+  const [password, setPassword] = useState(isDemo ? DEMO!.password : "");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -47,7 +46,7 @@ export function LoginForm({ subdomainSlug, initialSlug = "" }: LoginFormProps) {
     setError(null);
     setLoading(true);
     try {
-      const slug = (isDemo ? DEMO.tenantSlug : (subdomainSlug ?? tenantSlug)).trim();
+      const slug = (isDemo ? DEMO!.tenantSlug : (subdomainSlug ?? tenantSlug)).trim();
       if (!slug) {
         setError("Informe o identificador da academia.");
         return;
@@ -110,13 +109,13 @@ export function LoginForm({ subdomainSlug, initialSlug = "" }: LoginFormProps) {
                   id="tenant-slug"
                   value={tenantSlug}
                   onChange={(e) => setTenantSlug(e.target.value)}
-                  placeholder="demo"
+                  placeholder="ex.: minha-academia"
                   autoComplete="organization"
                   autoFocus
                   required
                 />
                 <p className="text-xs text-muted-foreground">
-                  Código informado pelo administrador (ex.: demo).
+                  Código informado pelo administrador.
                 </p>
               </div>
             ) : null}
@@ -167,10 +166,14 @@ export function LoginForm({ subdomainSlug, initialSlug = "" }: LoginFormProps) {
       </Card>
 
       <p className="text-center text-sm text-muted-foreground">
-        <Link href="/login?demo=1" className="underline underline-offset-4">
-          Usar conta demo
-        </Link>
-        {" · "}
+        {DEMO ? (
+          <>
+            <Link href="/login?demo=1" className="underline underline-offset-4">
+              Usar conta demo
+            </Link>
+            {" · "}
+          </>
+        ) : null}
         <Link href="/" className="underline underline-offset-4">
           Início
         </Link>
