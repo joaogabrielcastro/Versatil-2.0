@@ -1,4 +1,6 @@
+import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/auth/login-form";
+import { getSession } from "@/lib/auth/session";
 import { getTenantSlugFromRequest } from "@/lib/tenant/request-slug";
 import { shouldShowDemoCredentials } from "@/lib/ui/show-demo-credentials";
 
@@ -14,6 +16,11 @@ const DEMO_CREDENTIALS = {
 
 export default async function LoginPage({ searchParams }: PageProps) {
   const params = await searchParams;
+  // Quem já está logado na academia vai direto para o balcão.
+  const session = await getSession().catch(() => null);
+  if (session?.typ === "tenant" && session.tid && !params.next) {
+    redirect("/balcao");
+  }
   const subdomainSlug = await getTenantSlugFromRequest();
   const querySlug = params.slug?.trim() || undefined;
 

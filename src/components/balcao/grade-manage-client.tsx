@@ -27,7 +27,17 @@ type Activity = {
   slots: Slot[];
 };
 
-const CATEGORY_SUGGESTIONS = ["Ginástica e Dança", "Spinning", "Lutas", "CrossFit"];
+const CATEGORY_SUGGESTIONS = [
+  "Ginástica e Dança",
+  "Spinning",
+  "Lutas",
+  "CrossFit",
+  "Funcional",
+  "Pilates",
+  "Yoga",
+  "Alongamento",
+];
+const OTHER_CATEGORY = "__outra__";
 
 async function fetchSchedule() {
   const res = await fetch("/api/class-schedule", { credentials: "include" });
@@ -61,6 +71,7 @@ export function GradeManageClient({ isAdmin }: { isAdmin: boolean }) {
   const [success, setSuccess] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [category, setCategory] = useState(CATEGORY_SUGGESTIONS[0] ?? "");
+  const [customCategory, setCustomCategory] = useState("");
   const [slotActivityId, setSlotActivityId] = useState("");
   const [slotWeekday, setSlotWeekday] = useState("1");
   const [slotTime, setSlotTime] = useState("18:00");
@@ -84,13 +95,17 @@ export function GradeManageClient({ isAdmin }: { isAdmin: boolean }) {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), category: category.trim() }),
+        body: JSON.stringify({
+          name: name.trim(),
+          category: (category === OTHER_CATEGORY ? customCategory : category).trim(),
+        }),
       });
       if (!res.ok) {
         setErr(await readApiError(res, "Não foi possível criar a aula."));
         return;
       }
       setName("");
+      setCustomCategory("");
       await reload("Aula criada. Inclua os horários abaixo.");
     } finally {
       setBusy(false);
@@ -199,6 +214,8 @@ export function GradeManageClient({ isAdmin }: { isAdmin: boolean }) {
   const items = q.data ?? [];
   const visible = items.filter((item) => item.active);
   const categories = categoryOrder(visible);
+  // Categorias já usadas na grade primeiro, depois as sugestões padrão.
+  const categoryOptions = [...new Set([...categoryOrder(items), ...CATEGORY_SUGGESTIONS])];
 
   return (
     <div className="space-y-8">
@@ -281,18 +298,31 @@ export function GradeManageClient({ isAdmin }: { isAdmin: boolean }) {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="activity-category">Categoria</Label>
-                  <Input
+                  <Select
                     id="activity-category"
-                    list="activity-categories"
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
                     required
-                  />
-                  <datalist id="activity-categories">
-                    {CATEGORY_SUGGESTIONS.map((item) => (
-                      <option key={item} value={item} />
+                  >
+                    {categoryOptions.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
                     ))}
-                  </datalist>
+                    <option value={OTHER_CATEGORY}>Outra categoria…</option>
+                  </Select>
+                  {category === OTHER_CATEGORY ? (
+                    <Input
+                      aria-label="Nome da nova categoria"
+                      placeholder="Nome da nova categoria"
+                      value={customCategory}
+                      onChange={(e) => setCustomCategory(e.target.value)}
+                      minLength={2}
+                      maxLength={64}
+                      required
+                      autoFocus
+                    />
+                  ) : null}
                 </div>
                 <Button type="submit" disabled={busy}>
                   Criar aula
