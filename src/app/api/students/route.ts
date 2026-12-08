@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { parseApiDate } from "@/lib/dates/api-date";
 import { logAudit } from "@/lib/audit/log";
+import { CONSENT_METHODS, recordConsent } from "@/lib/services/lgpd/consents";
 import { jsonError } from "@/lib/api/json";
 import { getSession } from "@/lib/auth/session";
 import { cpfRejectionMessage, parseCpfInput } from "@/lib/cpf";
@@ -19,6 +20,14 @@ const createSchema = z.object({
   whatsapp: z.string().max(32).optional().nullable(),
   birthDate: z.string().optional().nullable(),
   facialVectorRef: z.string().max(2000).optional().nullable(),
+  // Opcional: registra o aceite já no cadastro (ver /api/students/:id/consents).
+  consents: z
+    .object({
+      terms: z.boolean().optional(),
+      biometric: z.boolean().optional(),
+      method: z.enum(CONSENT_METHODS),
+    })
+    .optional(),
 });
 
 export async function GET(request: Request) {
@@ -61,6 +70,8 @@ export async function GET(request: Request) {
     offset,
   });
 }
+
+class ConsentError extends Error {}
 
 export async function POST(request: Request) {
   const session = await getSession();
@@ -114,6 +125,26 @@ export async function POST(request: Request) {
           email: students.email,
           status: students.status,
         });
+      const consents = body.consents;
+      if (consents) {
+        const wanted = [
+          consents.terms ? ("terms_privacy" as const) : null,
+          consents.biometric ? ("biometric" as const) : null,
+        ].filter((k) => k !== null);
+        for (const kind of wanted) {
+          const r = await recordConsent(tx, {
+            tenantId,
+            studentId: row!.id,
+            kind,
+            granted: true,
+            method: consents.method,
+            userId: session.sub,
+          });
+          if (r.status !== "recorded") {
+            throw new ConsentError(r.status === "invalid" ? r.message : "Aluno não encontrado.");
+          }
+        }
+      }
       return [row];
     });
     await recalculateStudentStatus(tenantId, created!.id);
@@ -127,7 +158,8 @@ export async function POST(request: Request) {
       payload: {},
     });
     return NextResponse.json({ student: created }, { status: 201 });
-  } catch {
+  } catch (e) {
+    if (e instanceof ConsentError) return jsonError(400, e.message);
     return jsonError(
       409,
       "Não foi possível criar o aluno (CPF duplicado ou dados inválidos).",

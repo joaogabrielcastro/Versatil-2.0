@@ -11,6 +11,7 @@ import {
   students,
 } from "@/lib/db/schema";
 import type { DbTransaction } from "@/lib/db/with-tenant";
+import { studentConsentState } from "@/lib/services/lgpd/consents";
 
 /**
  * Direitos do titular (LGPD art. 18) para alunos.
@@ -109,6 +110,14 @@ export async function exportStudentData(
     .from(studentWorkouts)
     .where(and(eq(studentWorkouts.tenantId, tenantId), eq(studentWorkouts.studentId, studentId)));
 
+  const consents = (await studentConsentState(tx, tenantId, studentId)).history.map((c) => ({
+    kind: c.kind,
+    granted: c.granted,
+    method: c.method,
+    termsVersion: c.version,
+    recordedAt: c.recordedAt,
+  }));
+
   return {
     exportedAt: new Date().toISOString(),
     student,
@@ -116,6 +125,7 @@ export async function exportStudentData(
     invoices: invoiceRows,
     accessEvents: accesses,
     workouts,
+    consents,
   };
 }
 

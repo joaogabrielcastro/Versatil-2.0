@@ -9,6 +9,7 @@ const SECTIONS = [
   { id: "treinos", label: "Treinos" },
   { id: "assinaturas", label: "Assinaturas" },
   { id: "cobranca", label: "Cobrança" },
+  { id: "termos", label: "Termos" },
 ] as const;
 
 export function StudentDetailNav() {

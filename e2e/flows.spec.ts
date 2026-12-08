@@ -71,6 +71,59 @@ test.describe("fluxos do balcão", () => {
     await expect(page.getByText(/já tem matrícula vigente/)).toBeVisible();
   });
 
+  test("fila de cobrança: escolhe a forma de pagamento e confirma na própria linha", async ({ page }) => {
+    await loginUI(page, TENANT_A.slug, TENANT_A.admin);
+    const name = `Fila E2E ${run}`;
+    const id = await createStudentAPI(page, name, validCpf(run + 4));
+    await page.goto(`/balcao/alunos/${id}`);
+    const subs = page.locator("#student-assinaturas");
+    await choosePlan(subs, "Mensal");
+    await subs.getByPlaceholder("dd/mm/aaaa HH:mm").first().fill(nowBr());
+    await subs.getByRole("button", { name: "Associar plano" }).click();
+    await expect(page.getByText("Plano associado ao aluno.")).toBeVisible();
+    await expect(page.getByText("Próximo vencimento")).toBeVisible();
+
+    await page.goto("/balcao/cobranca");
+    await page.getByLabel("Buscar aluno").fill(name);
+    const row = page.getByRole("listitem").filter({ hasText: name });
+    await row.getByRole("button", { name: "Registrar pagamento" }).click();
+    const confirm = row.getByRole("button", { name: /^Confirmar/ });
+    await expect(confirm).toBeDisabled();
+    await row.getByRole("radio", { name: "Pix" }).click();
+    await confirm.click();
+    await expect(page.getByText(new RegExp(`registrado para ${name} \\(Pix\\)`))).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: name })).toHaveCount(0);
+  });
+
+  test("termos: modelo não publica com campos pendentes; aceite fica na ficha", async ({ page }) => {
+    await loginUI(page, TENANT_A.slug, TENANT_A.admin);
+    await page.goto("/balcao/configuracoes/termos");
+    const field = page.getByLabel("Texto dos termos");
+    const current = await field.inputValue();
+    if (current.includes("[PREENCHER")) {
+      await expect(page.getByRole("button", { name: /^Publicar versão/ })).toBeDisabled();
+    }
+    await field.fill(`Termos da academia E2E ${run}. Regras, dados tratados e direitos do aluno.`);
+    page.once("dialog", (d) => void d.accept());
+    await page.getByRole("button", { name: /^Publicar versão/ }).click();
+    await expect(page.getByText(/Versão \d+ publicada\./)).toBeVisible();
+
+    const id = await createStudentAPI(page, `Termos E2E ${run}`, validCpf(run + 5));
+    await page.goto(`/balcao/alunos/${id}`);
+    const terms = page.locator("#student-termos");
+    await expect(terms.getByText("Pendente")).toBeVisible();
+    await terms.getByRole("button", { name: "Registrar aceite" }).click();
+    await terms.getByLabel("Assinou o termo impresso").check();
+    await terms.getByRole("button", { name: "Confirmar" }).click();
+    await expect(terms.getByText("Aceito", { exact: true })).toBeVisible();
+  });
+
+  test("login de produção não oferece a conta demo", async ({ page }) => {
+    await page.goto("/login?demo=1");
+    await expect(page.getByRole("link", { name: "Usar conta demo" })).toHaveCount(0);
+    await expect(page.getByLabel("E-mail")).toHaveValue("");
+  });
+
   test("recepção não vê nem acessa a gestão de usuários", async ({ page, browser }) => {
     await loginAPI(page, TENANT_A.slug, TENANT_A.admin);
     const email = `recep-${run}@e2e-a.test`;
