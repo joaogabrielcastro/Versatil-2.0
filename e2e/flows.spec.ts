@@ -46,6 +46,25 @@ test.describe("fluxos do balcão", () => {
     await expect(page.getByRole("link", { name }).first()).toBeVisible();
   });
 
+  test("cadastro com plano já gera a matrícula e a primeira fatura", async ({ page }) => {
+    await loginUI(page, TENANT_A.slug, TENANT_A.admin);
+    await page.goto("/balcao/alunos");
+    const name = `Cadastro com plano ${run}`;
+    await page.getByLabel("Nome completo").fill(name);
+    await page.getByLabel("CPF").fill(validCpf(run + 6));
+    const plan = page.getByLabel("Plano", { exact: true });
+    const value = await plan.locator("option", { hasText: "Mensal" }).first().getAttribute("value");
+    await plan.selectOption(value!);
+    await expect(page.getByText("1ª cobrança vence")).toBeVisible();
+    await page.getByRole("button", { name: "Cadastrar aluno" }).click();
+    await expect(page.getByText(/Aluno cadastrado com sucesso\. Plano .*primeira cobrança/)).toBeVisible();
+
+    await page.getByRole("link", { name: `Abrir a ficha de ${name}` }).click();
+    await expect(page.getByText("Plano atual")).toBeVisible();
+    await expect(page.getByText("Sem plano vigente")).toHaveCount(0);
+    await expect(page.getByText("Nada em aberto")).toHaveCount(0);
+  });
+
   test("matrícula gera fatura; pagamento no balcão deixa o aluno ativo", async ({ page }) => {
     await loginUI(page, TENANT_A.slug, TENANT_A.admin);
     const id = await createStudentAPI(page, `Matrícula E2E ${run}`, validCpf(run + 1));
